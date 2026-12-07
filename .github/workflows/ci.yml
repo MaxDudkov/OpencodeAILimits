@@ -1,0 +1,27 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+      - name: Check package
+        run: |
+          mkdir -p .opencode/tmp
+          export TMPDIR="$PWD/.opencode/tmp" TMP="$PWD/.opencode/tmp" TEMP="$PWD/.opencode/tmp"
+          export npm_config_cache="$PWD/.opencode/tmp/npm-cache"
+          npm ci --ignore-scripts
+          npm run format:check
+          npm run typecheck
+          npm test
+          npm run pack:check

@@ -1,0 +1,39 @@
+{
+  "name": "opencode-openai-limits",
+  "version": "0.1.0",
+  "description": "ChatGPT subscription usage in the OpenCode sidebar",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.tsx",
+    "./rpc": "./src/rpc.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "format:check": "prettier --check --print-width 100 package.json package-lock.json tsconfig.json README.md src test .github",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "pack:check": "node test/check-package.mjs"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.4.5",
+    "valibot": "1.6.0"
+  },
+  "peerDependencies": {
+    "@opentui/core": "0.9.13",
+    "@opentui/solid": "0.9.13",
+    "solid-js": "1.9.17"
+  },
+  "devDependencies": {
+    "@opencode/theme": "2.4.5",
+    "@opentui/core": "0.9.13",
+    "@opentui/solid": "0.9.13",
+    "@types/node": "24.10.1",
+    "prettier": "3.7.4",
+    "solid-js": "1.9.17",
+    "typescript": "5.9.3"
+  }
+}

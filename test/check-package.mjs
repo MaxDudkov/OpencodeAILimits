@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const destination = ".opencode/artifacts";
+mkdirSync(destination, { recursive: true });
+
+const [pack] = JSON.parse(
+  execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", destination], {
+    encoding: "utf8",
+  }),
+);
+const paths = pack.files.map(({ path }) => path).sort();
+assert.deepEqual(paths, [
+  "README.md",
+  "package.json",
+  "src/index.ts",
+  "src/presentation.ts",
+  "src/quota.ts",
+  "src/rpc.ts",
+  "src/tui.tsx",
+  "src/updates.ts",
+]);
+
+const metadata = JSON.parse(
+  execFileSync("tar", ["-xOzf", join(destination, pack.filename), "package/package.json"], {
+    encoding: "utf8",
+  }),
+);
+assert.equal(metadata.type, "module");
+assert.deepEqual(metadata.exports, {
+  ".": "./src/index.ts",
+  "./tui": "./src/tui.tsx",
+  "./rpc": "./src/rpc.ts",
+});
+assert.equal(metadata.dependencies["@opencode/plugin"], "2.4.5");
+for (const name of ["@opentui/core", "@opentui/solid", "solid-js"]) {
+  assert.ok(metadata.peerDependencies[name]);
+  assert.equal(metadata.dependencies[name], undefined);
+}
+assert.ok(!metadata.bundleDependencies && !metadata.bundledDependencies);
+
+const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+for (const { resolved } of Object.values(lock.packages)) {
+  if (!resolved) continue;
+  const url = new URL(resolved);
+  assert.ok(
+    url.origin === "https://registry.npmjs.org" &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash,
+    "Lockfile tarballs must reference the public npm registry without credentials or URL parameters",
+  );
+}
+console.log(`Verified ${pack.filename}: ${paths.join(", ")}`);

@@ -1,0 +1,11 @@
+node_modules/
+.opencode/tmp/
+.opencode/artifacts/
+dist/
+*.tgz
+.idea/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.log
