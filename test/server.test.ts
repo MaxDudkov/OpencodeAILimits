@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Credential, Integration } from "@opencode/plugin";
 import * as v from "valibot";
-import plugin, { getUsage } from "../src/index.ts";
-import { OpenAILimits, type Snapshot } from "../src/rpc.ts";
+import plugin, { getUsage, listAccounts } from "../src/index.ts";
+import { OpenAILimits, type AccountList, type Snapshot } from "../src/rpc.ts";
 
-type Connections = Parameters<typeof getUsage>[0];
+type IntegrationAPI = Parameters<typeof getUsage>[0];
+type Connections = IntegrationAPI["connection"];
+type Connection = Parameters<Connections["resolve"]>[0];
 const signal = new AbortController().signal;
 const selected = {
   type: "credential",
@@ -13,6 +15,8 @@ const selected = {
   label: "Example",
   id: "fixture-a",
 } as const;
+const other = { ...selected, id: "fixture-b", label: "Other" };
+const key = { ...selected, method: "key", id: "fixture-key" } as const;
 const oauth = {
   type: "oauth",
   methodID: Integration.MethodID.make("chatgpt-browser"),
@@ -22,20 +26,40 @@ const oauth = {
   metadata: { accountID: "fixture-workspace" },
 } as const;
 const windows = [{ durationSeconds: 18_000, resetsAt: 2_000_000_000, usedPercent: 75 }];
+function integration(
+  connection: Connections,
+  list = (): Connection[] => [selected],
+): IntegrationAPI {
+  return {
+    connection,
+    async get({ integrationID }) {
+      assert.equal(integrationID, "openai");
+      return {
+        location: { directory: "/fixture" },
+        data: { id: integrationID, name: "OpenAI", methods: [], connections: list() },
+      };
+    },
+  };
+}
+
 test("resolves only the selected OAuth credential and returns sanitized RPC data", async () => {
   let passes = 0;
   const result = await getUsage(
-    {
-      active: async (id) => {
-        assert.equal(id, "openai");
-        return ++passes === 3 ? { ...selected, label: " Example\tupdated\u001b " } : selected;
+    integration(
+      {
+        active: async (id) => {
+          assert.equal(id, "openai");
+          return selected;
+        },
+        resolve: async (connection) => {
+          assert.equal(connection, selected);
+          return oauth;
+        },
       },
-      resolve: async (connection) => {
-        assert.equal(connection, selected);
-        return oauth;
-      },
-    },
+      () => [++passes === 3 ? { ...selected, label: " Example\tupdated\u001b " } : selected],
+    ),
     signal,
+    undefined,
     async (access, account, requestSignal) => {
       assert.equal(access, oauth.access);
       assert.equal(account, oauth.metadata.accountID);
@@ -50,6 +74,81 @@ test("resolves only the selected OAuth credential and returns sanitized RPC data
     false,
   );
   assert.equal(plugin.id, "openai-limits");
+});
+
+test("lists sanitized OAuth choices and separately identifies the actual active connection", async (t) => {
+  const resolve = t.mock.fn(async () => undefined);
+  const account = { ...other, label: " Other\naccount\u001b ", metadata: oauth.metadata };
+  const result = await listAccounts(
+    integration({ active: async () => key, resolve }, () => [selected, account, key]),
+    signal,
+  );
+  assert.deepEqual(result, {
+    status: "ready",
+    accounts: [
+      { id: selected.id, label: selected.label },
+      { id: other.id, label: "Other account" },
+    ],
+    active: { id: key.id, label: key.label },
+  });
+  assert.equal(v.safeParse(OpenAILimits.methods.accounts.output, result).success, true);
+  assert.equal(
+    v.safeParse(OpenAILimits.methods.accounts.output, { ...result, metadata: oauth.metadata })
+      .success,
+    false,
+  );
+  assert.equal(resolve.mock.callCount(), 0);
+  assert.deepEqual(
+    await listAccounts(integration({ active: async () => other, resolve }), signal),
+    { status: "unavailable" },
+  );
+});
+
+test("validates explicit selectors and resolves an inactive OAuth without activating it", async (t) => {
+  const resolve = t.mock.fn(async (connection: Connection) => {
+    assert.equal(connection, other);
+    return { ...oauth, methodID: Integration.MethodID.make("chatgpt-headless") };
+  });
+  const fetch = t.mock.fn(async () => windows);
+  const api = integration({ active: async () => selected, resolve }, () => [selected, other, key]);
+  assert.deepEqual(await getUsage(api, signal, other.id, fetch), {
+    status: "ready",
+    label: other.label,
+    windows,
+  });
+  for (const id of ["fixture-unknown", key.id, oauth.metadata.accountID]) {
+    assert.deepEqual(await getUsage(api, signal, id, fetch), { status: "unavailable" });
+  }
+  assert.equal(await api.connection.active("openai"), selected);
+  assert.equal(resolve.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(
+    v.safeParse(OpenAILimits.methods.usage.input, { credentialID: other.id }).success,
+    true,
+  );
+  assert.equal(
+    v.safeParse(OpenAILimits.methods.usage.input, { accountID: other.id }).success,
+    false,
+  );
+});
+
+test("removing the viewed inactive account during resolve or quota fetch discards its result", async (t) => {
+  for (const phase of ["resolve", "fetch"] as const) {
+    let exists = true;
+    const resolve = async () => {
+      if (phase === "resolve") exists = false;
+      return oauth;
+    };
+    const fetch = t.mock.fn(async () => {
+      exists = false;
+      return windows;
+    });
+    const api = integration({ active: async () => selected, resolve }, () =>
+      exists ? [selected, other] : [selected],
+    );
+    assert.deepEqual(await getUsage(api, signal, other.id, fetch), { status: "unavailable" });
+    assert.equal(fetch.mock.callCount(), phase === "resolve" ? 0 : 1);
+  }
 });
 
 test("key, external, environment, and absent connections do not resolve or query quota", async (t) => {
@@ -69,7 +168,12 @@ test("key, external, environment, and absent connections do not resolve or query
   ];
   for (const [active, expected] of cases) {
     assert.deepEqual(
-      await getUsage({ active: async () => active, resolve }, signal, fetch),
+      await getUsage(
+        integration({ active: async () => active, resolve }),
+        signal,
+        undefined,
+        fetch,
+      ),
       expected,
     );
   }
@@ -87,7 +191,12 @@ test("token-sharing, unknown OAuth methods, and non-OAuth values do not query qu
   ];
   for (const value of values) {
     assert.deepEqual(
-      await getUsage({ active: async () => selected, resolve: async () => value }, signal, fetch),
+      await getUsage(
+        integration({ active: async () => selected, resolve: async () => value }),
+        signal,
+        selected.id,
+        fetch,
+      ),
       { status: "unavailable", label: "Example" },
     );
   }
@@ -98,14 +207,15 @@ test("a switch during credential resolution prevents the request", async (t) => 
   const fetch = t.mock.fn(async () => []);
   let active: string = selected.id;
   const result = await getUsage(
-    {
+    integration({
       active: async () => ({ ...selected, id: active }),
       resolve: async () => {
         active = "fixture-b";
         return oauth;
       },
-    },
+    }),
     signal,
+    undefined,
     fetch,
   );
   assert.deepEqual(result, { status: "unavailable" });
@@ -115,8 +225,12 @@ test("a switch during credential resolution prevents the request", async (t) => 
 test("logout during fetch discards quota and the old label", async () => {
   let active = true;
   const result = await getUsage(
-    { active: async () => (active ? selected : undefined), resolve: async () => oauth },
+    integration({
+      active: async () => (active ? selected : undefined),
+      resolve: async () => oauth,
+    }),
     signal,
+    undefined,
     async () => {
       active = false;
       return windows;
@@ -131,10 +245,15 @@ test("network, malformed JSON, resolution failure and empty quota are sanitized"
   };
   const connection = { active: async () => selected, resolve: async () => oauth };
   for (const actual of [
-    await getUsage(connection, signal, failure),
-    await getUsage(connection, signal, async () => JSON.parse("{broken")),
-    await getUsage({ ...connection, resolve: failure }, signal, async () => windows),
-    await getUsage(connection, signal, async () => []),
+    await getUsage(integration(connection), signal, selected.id, failure),
+    await getUsage(integration(connection), signal, selected.id, async () => JSON.parse("{broken")),
+    await getUsage(
+      integration({ ...connection, resolve: failure }),
+      signal,
+      selected.id,
+      async () => windows,
+    ),
+    await getUsage(integration(connection), signal, selected.id, async () => []),
   ]) {
     assert.deepEqual(actual, { status: "unavailable", label: "Example" });
   }
@@ -147,7 +266,11 @@ for (const eventType of ["credential.switched", "credential.updated"] as const) 
       data: { integrationID: string; credentialID: string };
     };
     type Delivery = { event: Event; handled: () => void };
-    type Usage = (input: {}, context: { signal: AbortSignal }) => Promise<Snapshot>;
+    type Usage = (
+      input: { credentialID?: string },
+      context: { signal: AbortSignal },
+    ) => Promise<Snapshot>;
+    type Accounts = (input: {}, context: { signal: AbortSignal }) => Promise<AccountList>;
     let active = { ...selected, id: String(selected.id) };
     let next = Promise.withResolvers<Delivery | undefined>();
     let fetched = Promise.withResolvers<AbortSignal>();
@@ -155,6 +278,9 @@ for (const eventType of ["credential.switched", "credential.updated"] as const) 
     let subscriptionClosed = false;
     let registrationDisposed = false;
     let usage!: Usage;
+    let accounts!: Accounts;
+    let heldList: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+    const api = integration({ active: async () => active, resolve: async () => oauth });
 
     t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
       assert.ok(init.signal);
@@ -164,7 +290,13 @@ for (const eventType of ["credential.switched", "credential.updated"] as const) 
     });
 
     const cleanup = await plugin.setup({
-      integration: { connection: { active: async () => active, resolve: async () => oauth } },
+      integration: {
+        ...api,
+        async get(...args: Parameters<IntegrationAPI["get"]>) {
+          if (heldList) await heldList.promise;
+          return api.get(...args);
+        },
+      },
       event: {
         async *subscribe(options: { types: string[]; signal: AbortSignal }) {
           assert.deepEqual(options.types, ["credential.switched", "credential.updated"]);
@@ -182,9 +314,13 @@ for (const eventType of ["credential.switched", "credential.updated"] as const) 
         },
       },
       rpc: {
-        async register(definition: typeof OpenAILimits, handlers: { usage: Usage }) {
+        async register(
+          definition: typeof OpenAILimits,
+          handlers: { accounts: Accounts; usage: Usage },
+        ) {
           assert.equal(definition, OpenAILimits);
           usage = handlers.usage;
+          accounts = handlers.accounts;
           return {
             dispose: async () => {
               registrationDisposed = true;
@@ -209,8 +345,10 @@ for (const eventType of ["credential.switched", "credential.updated"] as const) 
       return promise;
     }
 
-    const result = usage({}, { signal });
+    const result = usage({ credentialID: selected.id }, { signal });
     const requestSignal = await fetched.promise;
+    heldList = Promise.withResolvers();
+    const oldList = accounts({}, { signal });
     await publish("fixture-other-provider");
     assert.equal(requestSignal.aborted, false);
     if (eventType === "credential.switched") {
@@ -221,6 +359,14 @@ for (const eventType of ["credential.switched", "credential.updated"] as const) 
     await publish("openai");
     assert.equal(requestSignal.aborted, true);
     assert.equal(active.id, selected.id);
+    heldList.resolve();
+    heldList = undefined;
+    assert.deepEqual(await oldList, { status: "unavailable" });
+    assert.deepEqual(await accounts({}, { signal }), {
+      status: "ready",
+      accounts: [{ id: selected.id, label: selected.label }],
+      active: { id: selected.id, label: selected.label },
+    });
 
     const quotaResponse = () =>
       Response.json({

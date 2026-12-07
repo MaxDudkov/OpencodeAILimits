@@ -7,6 +7,30 @@ const units = [
   [1, "second", "s"],
 ] as const;
 
+export function accountHeaderLayout(
+  width: number,
+  header: { label?: string; active: boolean; canNavigate: boolean; position?: string } | undefined,
+  cells: (text: string) => number,
+) {
+  const name = header?.label ? cells(header.label) : 0;
+  const arrows = header?.canNavigate ? 2 : 0;
+  const marker = header?.active ? 1 : 0;
+  const fixed = (arrows ? cells("‹›") : 0) + (marker ? cells("★") : 0);
+  const parts = arrows + marker + Number(name > 0);
+  const spaces = Math.max(0, parts - 1);
+  // Keep up to eight name cells before adding spacing, then optional chrome.
+  const reservedName = Math.min(name, 8);
+  const gap = width >= fixed + spaces + reservedName ? 1 : 0;
+  const withPrefix = fixed + spaces * gap + reservedName + cells("OpenAI") + gap;
+  const prefix = parts === 0 || width >= withPrefix;
+  const position =
+    prefix &&
+    arrows > 0 &&
+    !!header?.position &&
+    width >= withPrefix + gap + cells(header.position);
+  return { gap, prefix, position };
+}
+
 export function windowLabel(seconds: number): string {
   for (const [size, name] of units) {
     if (seconds % size === 0) {
@@ -41,7 +65,7 @@ export function updatedLabel(updatedAt: number): string {
 
 export function usageBar(used: number) {
   const remaining = Number((100 - Math.min(100, Math.max(0, used))).toFixed(10));
-  const filled = Math.round((remaining / 100) * BAR_WIDTH);
+  const filled = remaining > 0 ? Math.max(1, Math.round((remaining / 100) * BAR_WIDTH)) : 0;
   const color = remaining <= 10 ? "error" : remaining <= 30 ? "warning" : "success";
   return {
     filled: "█".repeat(filled),

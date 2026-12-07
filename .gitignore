@@ -1,6 +1,5 @@
 node_modules/
-.opencode/tmp/
-.opencode/artifacts/
+.opencode/
 dist/
 *.tgz
 .idea/

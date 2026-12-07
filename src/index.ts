@@ -1,40 +1,95 @@
 import { Plugin } from "@opencode/plugin";
 import { cleanLabel, fetchQuota } from "./quota.ts";
-import { OPENAI, OpenAILimits, type Snapshot } from "./rpc.ts";
+import { OPENAI, OpenAILimits, type AccountList, type Snapshot } from "./rpc.ts";
 
-type Connections = Pick<Plugin.Context["integration"]["connection"], "active" | "resolve">;
+type Integration = Pick<Plugin.Context["integration"], "get"> & {
+  connection: Pick<Plugin.Context["integration"]["connection"], "active" | "resolve">;
+};
+type SavedConnection = Extract<
+  Parameters<Integration["connection"]["resolve"]>[0],
+  { type: "credential" }
+>;
 // Token-sharing credentials are scoped to the OpenAI API, not this ChatGPT endpoint.
 const whamMethods = new Set(["chatgpt-browser", "chatgpt-headless"]);
 
-export async function getUsage(
-  connection: Connections,
+async function oauthConnections(integration: Integration, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const { data } = await integration.get({ integrationID: OPENAI }, { signal });
+  signal.throwIfAborted();
+  return data.connections.filter(
+    (entry): entry is SavedConnection => entry.type === "credential" && entry.method === "oauth",
+  );
+}
+
+function publicAccount(connection: { id: string; label: string }) {
+  return { id: connection.id, label: cleanLabel(connection.label) ?? "Saved account" };
+}
+
+export async function listAccounts(
+  integration: Integration,
   signal: AbortSignal,
+): Promise<AccountList> {
+  try {
+    const accounts = (await oauthConnections(integration, signal)).map(publicAccount);
+    const active = await integration.connection.active(OPENAI);
+    signal.throwIfAborted();
+    if (
+      active?.type === "credential" &&
+      active.method === "oauth" &&
+      !accounts.some(({ id }) => id === active.id)
+    ) {
+      return { status: "unavailable" };
+    }
+    return {
+      status: "ready",
+      accounts,
+      ...(active?.type === "credential" ? { active: publicAccount(active) } : {}),
+    };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+export async function getUsage(
+  integration: Integration,
+  signal: AbortSignal,
+  credentialID?: string,
   loadQuota = fetchQuota,
 ): Promise<Snapshot> {
+  const { connection } = integration;
   try {
     signal.throwIfAborted();
-    const active = await connection.active(OPENAI);
+    let id = credentialID;
+    if (id === undefined) {
+      const active = await connection.active(OPENAI);
+      signal.throwIfAborted();
+      if (active?.type !== "credential") return { status: "no-subscription" };
+      if (active.method !== "oauth") {
+        return { status: "no-subscription", label: publicAccount(active).label };
+      }
+      id = active.id;
+    }
+
+    async function currentConnection() {
+      const saved = (await oauthConnections(integration, signal)).find((entry) => entry.id === id);
+      if (saved && credentialID === undefined) {
+        const active = await connection.active(OPENAI);
+        signal.throwIfAborted();
+        return active?.type === "credential" && active.id === id && active.method === "oauth"
+          ? saved
+          : undefined;
+      }
+      return saved;
+    }
+
+    const selected = await currentConnection();
     signal.throwIfAborted();
-    if (active?.type !== "credential") return { status: "no-subscription" };
-
-    if (active.method !== "oauth") {
-      return { status: "no-subscription", label: cleanLabel(active.label) ?? "Saved account" };
-    }
-    const activeID = active.id;
-
-    async function stillActive() {
-      signal.throwIfAborted();
-      const current = await connection.active(OPENAI);
-      signal.throwIfAborted();
-      return current?.type === "credential" && current.id === activeID && current.method === "oauth"
-        ? current
-        : undefined;
-    }
+    if (!selected) return { status: "unavailable" };
 
     let windows: Awaited<ReturnType<typeof fetchQuota>> = [];
     try {
-      const value = await connection.resolve(active);
-      if (!(await stillActive())) return { status: "unavailable" };
+      const value = await connection.resolve(selected);
+      if (!(await currentConnection())) return { status: "unavailable" };
       signal.throwIfAborted();
       if (value?.type === "oauth" && whamMethods.has(value.methodID) && value.access) {
         windows = await loadQuota(value.access, value.metadata?.accountID, signal);
@@ -43,10 +98,10 @@ export async function getUsage(
       // The SDK or HTTP error may contain sensitive details. Return only a status.
     }
 
-    const current = await stillActive();
+    const current = await currentConnection();
     signal.throwIfAborted();
     if (!current) return { status: "unavailable" };
-    const currentLabel = cleanLabel(current.label) ?? "Saved account";
+    const currentLabel = publicAccount(current).label;
     return windows.length
       ? { status: "ready", label: currentLabel, windows }
       : { status: "unavailable", label: currentLabel };
@@ -86,8 +141,10 @@ export default Plugin.define({
 
     try {
       const registration = await ctx.rpc.register(OpenAILimits, {
-        usage: (_input, { signal }) =>
-          getUsage(ctx.integration.connection, AbortSignal.any([signal, generation.signal])),
+        accounts: (_input, { signal }) =>
+          listAccounts(ctx.integration, AbortSignal.any([signal, generation.signal])),
+        usage: ({ credentialID }, { signal }) =>
+          getUsage(ctx.integration, AbortSignal.any([signal, generation.signal]), credentialID),
       });
       return async () => {
         stop();

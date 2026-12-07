@@ -1,6 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resetLabel, updatedLabel, usageBar, windowLabel } from "../src/presentation.ts";
+import {
+  accountHeaderLayout,
+  resetLabel,
+  updatedLabel,
+  usageBar,
+  windowLabel,
+} from "../src/presentation.ts";
+
+test("compact account header reserves room for the name, arrows and marker before chrome", () => {
+  const header = {
+    label: "Personal account with a long name",
+    active: true,
+    canNavigate: true,
+    position: "1/2",
+  };
+  const cells = (text: string) => text.length;
+  for (const width of [12, 16, 18]) {
+    assert.deepEqual(accountHeaderLayout(width, header, cells), {
+      gap: width === 12 ? 0 : 1,
+      prefix: false,
+      position: false,
+    });
+  }
+  assert.deepEqual(accountHeaderLayout(21, header, cells), {
+    gap: 1,
+    prefix: true,
+    position: false,
+  });
+  assert.deepEqual(accountHeaderLayout(32, header, cells), {
+    gap: 1,
+    prefix: true,
+    position: true,
+  });
+  assert.deepEqual(accountHeaderLayout(5, header, cells), {
+    gap: 0,
+    prefix: false,
+    position: false,
+  });
+});
 
 test("bar shows remaining quota with semantic severity and bounded width", () => {
   assert.deepEqual(usageBar(75), {
@@ -23,6 +61,21 @@ test("bar shows remaining quota with semantic severity and bounded width", () =>
   assert.equal(usageBar(69.9).color, "success");
   assert.equal(usageBar(89.9).remaining, 10.1);
   assert.equal(usageBar(89.9).color, "warning");
+});
+
+test("positive remaining quota always keeps a visible segment", () => {
+  for (const used of [97, 99, 99.9, 99.99]) {
+    const bar = usageBar(used);
+    assert.equal(bar.filled, "█");
+    assert.equal(bar.empty.length, 15);
+    assert.equal(bar.color, "error");
+  }
+  assert.equal(usageBar(100).filled, "");
+  for (let used = 0; used <= 100; used++) {
+    const bar = usageBar(used);
+    assert.equal(bar.filled.length + bar.empty.length, 16);
+    assert.equal(bar.filled.length === 0, used === 100);
+  }
 });
 
 test("labels use reported durations and count down to absolute reset time", () => {

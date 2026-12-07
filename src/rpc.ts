@@ -4,6 +4,18 @@ import * as v from "valibot";
 export const OPENAI = "openai";
 
 const label = v.pipe(v.string(), v.nonEmpty(), v.maxLength(160));
+const credentialID = v.pipe(v.string(), v.nonEmpty());
+const account = v.strictObject({ id: credentialID, label });
+const accountList = v.variant("status", [
+  v.strictObject({
+    status: v.literal("ready"),
+    accounts: v.array(account),
+    active: v.optional(account),
+  }),
+  v.strictObject({ status: v.literal("unavailable") }),
+]);
+export type AccountList = v.InferOutput<typeof accountList>;
+
 const positiveInt = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 export const quotaWindow = v.strictObject({
   group: v.optional(label),
@@ -27,7 +39,8 @@ export type Snapshot = v.InferOutput<typeof snapshot>;
 export const OpenAILimits = Rpc.define({
   id: "openai-limits",
   methods: {
-    usage: { input: v.strictObject({}), output: snapshot },
+    accounts: { input: v.strictObject({}), output: accountList },
+    usage: { input: v.strictObject({ credentialID: v.optional(credentialID) }), output: snapshot },
   },
   events: {},
 });
