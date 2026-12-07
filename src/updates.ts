@@ -1,7 +1,7 @@
 import type { Context } from "@opencode/plugin/tui/context";
 import { OPENAI, type Snapshot } from "./rpc.ts";
 
-export type ViewState = Snapshot | { status: "loading" };
+export type ViewState = (Snapshot | { status: "loading" }) & { updatedAt?: number };
 
 export function startUsageUpdates(
   data: Pick<Context["data"], "on">,
@@ -12,6 +12,7 @@ export function startUsageUpdates(
   let generation = 0;
   let pending: AbortController | undefined;
   let stopped = false;
+  let updatedAt: number | undefined;
 
   async function refresh(clear: boolean) {
     if (stopped || (pending && !clear)) return;
@@ -19,7 +20,10 @@ export function startUsageUpdates(
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
-    if (clear) publish({ status: "loading" });
+    if (clear) {
+      updatedAt = undefined;
+      publish({ status: "loading" });
+    }
 
     let next: Snapshot;
     try {
@@ -29,7 +33,9 @@ export function startUsageUpdates(
     }
     if (current !== generation) return;
     pending = undefined;
-    publish(next);
+    if (next.status === "ready") updatedAt = Date.now();
+    if (next.status === "no-subscription") updatedAt = undefined;
+    publish(updatedAt === undefined ? next : { ...next, updatedAt });
   }
 
   const changed = (event: { data: { integrationID: string } }) => {

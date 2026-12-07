@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui";
-import { createSignal, For, Match, Switch, type Accessor } from "solid-js";
-import { resetLabel, usageBar, windowLabel } from "./presentation.ts";
+import { createSignal, For, Match, Show, Switch, type Accessor } from "solid-js";
+import { resetLabel, updatedLabel, usageBar, windowLabel } from "./presentation.ts";
 import { OpenAILimits, type QuotaWindow } from "./rpc.ts";
 import { startUsageUpdates, type ViewState } from "./updates.ts";
 
@@ -19,6 +19,10 @@ function UsageBlock(props: {
   const windows = () => {
     const value = state();
     return value.status === "ready" ? value.windows : undefined;
+  };
+  const updated = () => {
+    const { updatedAt } = state();
+    return updatedAt === undefined ? undefined : updatedLabel(updatedAt);
   };
   const title = (window: QuotaWindow) => {
     const duration = windowLabel(window.durationSeconds);
@@ -69,6 +73,9 @@ function UsageBlock(props: {
           )}
         </Match>
       </Switch>
+      <Show when={updated()}>
+        <text fg={theme().muted}>{updated()}</text>
+      </Show>
     </box>
   );
 }

@@ -31,6 +31,14 @@ export function resetLabel(resetsAt: number, now: number): string {
   return `Resets in ${parts.join(" ")}`;
 }
 
+export function updatedLabel(updatedAt: number): string {
+  const date = new Date(updatedAt);
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+  return `Updated at ${time}`;
+}
+
 export function usageBar(used: number) {
   const filled = Math.round((Math.min(100, Math.max(0, used)) / 100) * BAR_WIDTH);
   const color = used >= 90 ? "error" : used >= 70 ? "warning" : "success";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resetLabel, usageBar, windowLabel } from "../src/presentation.ts";
+import { resetLabel, updatedLabel, usageBar, windowLabel } from "../src/presentation.ts";
 
 test("bar shows the used proportion with semantic severity and bounded width", () => {
   assert.deepEqual(usageBar(75), {
@@ -22,4 +22,9 @@ test("labels use reported durations and count down to absolute reset time", () =
   assert.equal(resetLabel(288_000, 0), "Resets in 3d 8h");
   assert.equal(resetLabel(100, 99_500), "Resets in 1s");
   assert.equal(resetLabel(100, 100_000), "Reset due");
+});
+
+test("update label uses the local 24-hour clock with zero padding", () => {
+  assert.equal(updatedLabel(new Date(2026, 0, 15, 0, 2, 3).getTime()), "Updated at 00:02:03");
+  assert.equal(updatedLabel(new Date(2026, 0, 15, 19, 8, 1).getTime()), "Updated at 19:08:01");
 });

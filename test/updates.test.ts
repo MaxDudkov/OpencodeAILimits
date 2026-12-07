@@ -54,16 +54,18 @@ const ready = (label: string, usedPercent: number) =>
   }) satisfies Snapshot;
 
 test("clears immediately on switch and discards all old results including A–B–A", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const h = harness();
   t.after(h.stop);
 
+  assert.deepEqual(h.states, [{ status: "loading" }]);
   h.calls[0].result.resolve(ready("Example A", 5));
   await Promise.resolve();
-  assert.deepEqual(h.states.at(-1), ready("Example A", 5));
+  assert.deepEqual(h.states.at(-1), { ...ready("Example A", 5), updatedAt: 0 });
 
   h.emit("credential.switched", "fixture-other-provider");
   assert.equal(h.calls.length, 1);
-  assert.deepEqual(h.states.at(-1), ready("Example A", 5));
+  assert.deepEqual(h.states.at(-1), { ...ready("Example A", 5), updatedAt: 0 });
 
   // Start an A refresh before switching to B and back.
   h.emit("credential.updated", "openai");
@@ -73,15 +75,23 @@ test("clears immediately on switch and discards all old results including A–B�
   assert.equal(h.calls[1].signal.aborted, true);
   assert.equal(h.calls[2].signal.aborted, true);
 
-  h.calls[3].result.resolve(ready("Example A", 15));
+  t.mock.timers.setTime(1_000);
   h.calls[1].result.resolve(ready("Example A", 10));
+  await Promise.resolve();
+  assert.deepEqual(h.states.at(-1), { status: "loading" });
+
+  t.mock.timers.setTime(2_000);
+  h.calls[3].result.resolve(ready("Example A", 15));
+  await Promise.resolve();
+  t.mock.timers.setTime(3_000);
   h.calls[2].result.resolve(ready("Example B", 75));
   await Promise.resolve();
-  assert.deepEqual(h.states.at(-1), ready("Example A", 15));
+  assert.deepEqual(h.states.at(-1), { ...ready("Example A", 15), updatedAt: 2_000 });
   assert.equal(h.states.filter((s) => s.status === "ready").length, 2);
 });
 
 test("credential updates handle rename and logout without preserving old labels or windows", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
   const h = harness();
   t.after(h.stop);
 
@@ -91,7 +101,7 @@ test("credential updates handle rename and logout without preserving old labels 
   assert.deepEqual(h.states.at(-1), { status: "loading" });
   h.calls[1].result.resolve(ready("Example renamed", 75));
   await Promise.resolve();
-  assert.deepEqual(h.states.at(-1), ready("Example renamed", 75));
+  assert.deepEqual(h.states.at(-1), { ...ready("Example renamed", 75), updatedAt: 1_000 });
 
   h.emit("credential.updated", "openai");
   assert.deepEqual(h.states.at(-1), { status: "loading" });
@@ -100,9 +110,30 @@ test("credential updates handle rename and logout without preserving old labels 
   assert.deepEqual(h.states.at(-1), { status: "no-subscription" });
 });
 
-test("polls each minute, handles RPC failure, and stops timers, subscriptions and late results", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] });
+test("reconnect clears the previous update time even if the first fetch is unavailable", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
   const h = harness();
+  t.after(h.stop);
+
+  h.calls[0].result.resolve(ready("Example", 75));
+  await Promise.resolve();
+  assert.equal(h.states.at(-1)?.updatedAt, 1_000);
+
+  h.handlers.get("server.connected")?.({
+    type: "server.connected",
+    id: "fixture-event",
+    data: {},
+  });
+  assert.deepEqual(h.states.at(-1), { status: "loading" });
+  h.calls[1].result.resolve({ status: "unavailable", label: "Example" });
+  await Promise.resolve();
+  assert.deepEqual(h.states.at(-1), { status: "unavailable", label: "Example" });
+});
+
+test("polls each minute, handles RPC failure, and stops timers, subscriptions and late results", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000 });
+  const h = harness();
+  t.after(h.stop);
   h.calls[0].result.resolve(ready("Example", 75));
   await Promise.resolve();
   t.mock.timers.tick(59_000);
@@ -110,22 +141,38 @@ test("polls each minute, handles RPC failure, and stops timers, subscriptions an
   assert.equal(h.calls.length, 1);
   t.mock.timers.tick(1_000);
   assert.equal(h.calls.length, 2);
-  assert.deepEqual(h.states.at(-1), ready("Example", 75));
+  assert.deepEqual(h.states.at(-1), { ...ready("Example", 75), updatedAt: 1_000 });
   h.calls[1].result.reject(new Error("synthetic transport failure"));
   await Promise.resolve();
-  assert.deepEqual(h.states.at(-1), { status: "unavailable" });
+  assert.deepEqual(h.states.at(-1), { status: "unavailable", updatedAt: 1_000 });
 
   t.mock.timers.tick(60_000);
-  assert.equal(h.calls.length, 3);
+  h.calls[2].result.resolve({ status: "unavailable", label: "Example" });
+  await Promise.resolve();
+  assert.deepEqual(h.states.at(-1), { status: "unavailable", label: "Example", updatedAt: 1_000 });
+
+  t.mock.timers.tick(60_000);
+  t.mock.timers.tick(2_000);
+  h.calls[3].result.resolve(ready("Example", 80));
+  await Promise.resolve();
+  assert.deepEqual(h.states.at(-1), { ...ready("Example", 80), updatedAt: 183_000 });
+
+  t.mock.timers.tick(58_000);
+  h.calls[4].result.resolve({ status: "no-subscription" });
+  await Promise.resolve();
+  assert.deepEqual(h.states.at(-1), { status: "no-subscription" });
+
+  t.mock.timers.tick(60_000);
+  assert.equal(h.calls.length, 6);
   h.stop();
   const ticks = h.ticks();
   const renders = h.states.length;
   assert.equal(h.handlers.size, 0);
-  assert.equal(h.calls[2].signal.aborted, true);
-  h.calls[2].result.resolve(ready("Example", 90));
+  assert.equal(h.calls[5].signal.aborted, true);
+  h.calls[5].result.resolve(ready("Example", 90));
   t.mock.timers.tick(60_000);
   await Promise.resolve();
-  assert.equal(h.calls.length, 3);
+  assert.equal(h.calls.length, 6);
   assert.equal(h.ticks(), ticks);
   assert.equal(h.states.length, renders);
 });

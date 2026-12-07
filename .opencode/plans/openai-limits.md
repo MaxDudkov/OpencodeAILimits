@@ -1,6 +1,8 @@
 # OpenAI subscription limits plugin
 
 ## Status
+Follow-up completed: muted English `Updated at HH:mm:ss` below the usage block. Timestamp means last successful quota fetch as received by TUI, local timezone. Errors do not advance it; account changes clear it. Existing minute polling unchanged. Formatting, types and 21 tests passed; timezone formatting additionally checked under Asia/Kathmandu. Main agent reviewed the small diff. Live TUI acceptance not performed.
+
 Implementation and independent review complete: APPROVED for the user-approved legacy OAuth scope. Git initialized on main and requested origin configured; no commit or push. Live acceptance remains outstanding.
 
 ## Context and decisions
