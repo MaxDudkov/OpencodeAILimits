@@ -2,16 +2,27 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resetLabel, updatedLabel, usageBar, windowLabel } from "../src/presentation.ts";
 
-test("bar shows the used proportion with semantic severity and bounded width", () => {
+test("bar shows remaining quota with semantic severity and bounded width", () => {
   assert.deepEqual(usageBar(75), {
-    filled: "█".repeat(12),
-    empty: "░".repeat(4),
+    filled: "█".repeat(4),
+    empty: "░".repeat(12),
     color: "warning",
+    remaining: 25,
   });
   assert.equal(usageBar(69).color, "success");
+  assert.equal(usageBar(70).color, "warning");
+  assert.equal(usageBar(89).color, "warning");
   assert.equal(usageBar(90).color, "error");
-  assert.equal(usageBar(-1).filled, "");
-  assert.equal(usageBar(105).filled.length, 16);
+  assert.equal(usageBar(0).remaining, 100);
+  assert.equal(usageBar(0).filled.length, 16);
+  assert.equal(usageBar(100).remaining, 0);
+  assert.equal(usageBar(100).filled, "");
+  assert.equal(usageBar(-1).filled.length, 16);
+  assert.equal(usageBar(105).filled, "");
+  assert.equal(usageBar(69.9).remaining, 30.1);
+  assert.equal(usageBar(69.9).color, "success");
+  assert.equal(usageBar(89.9).remaining, 10.1);
+  assert.equal(usageBar(89.9).color, "warning");
 });
 
 test("labels use reported durations and count down to absolute reset time", () => {

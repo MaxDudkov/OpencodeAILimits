@@ -1,6 +1,8 @@
 # OpenAI subscription limits plugin
 
 ## Status
+Approved follow-up completed: display remaining quota (`100 - usedPercent`) with `N% left`, draining bars, green above 30%, yellow above 10% through 30%, red at or below 10%. RPC/API usage fields, timestamps and refresh behavior unchanged. Presentation helper, TUI label, boundary tests and README updated. Formatting, types, all 21 tests, package check and diff whitespace check passed. Small diff reviewed by main agent; live TUI not checked.
+
 Follow-up completed: muted English `Updated at HH:mm:ss` below the usage block. Timestamp means last successful quota fetch as received by TUI, local timezone. Errors do not advance it; account changes clear it. Existing minute polling unchanged. Formatting, types and 21 tests passed; timezone formatting additionally checked under Asia/Kathmandu. Main agent reviewed the small diff. Live TUI acceptance not performed.
 
 Implementation and independent review complete: APPROVED for the user-approved legacy OAuth scope. Git initialized on main and requested origin configured; no commit or push. Live acceptance remains outstanding.
@@ -18,7 +20,7 @@ Implementation and independent review complete: APPROVED for the user-approved l
 - Internal ChatGPT usage endpoint is a compatibility risk; isolate parsing and fetching.
 
 ## Goals and acceptance
-- Show the active OpenAI connection label and actual used percentage for returned quota windows.
+- Show the active OpenAI connection label and remaining percentage for returned quota windows.
 - Filled bars with green/yellow/red semantic colors, percentages and reset countdowns.
 - Refresh every minute, refresh on account changes, clear old data immediately; reject stale responses including A→B→A races.
 - Loading and unavailable states never pretend to be 0% usage. API-key/no-account state must not show subscription quotas.
@@ -34,10 +36,10 @@ Context
 
 OpenAI · Example account
 5 hours
-████████████░░░░ 75%
+████████████░░░░ 75% left
 Resets in 1h 20m
 Week
-█████░░░░░░░░░░░ 31%
+█████░░░░░░░░░░░ 31% left
 Resets in 3d 8h
 ```
 Numbers illustrative. Window labels derive from response durations, not hardcoded assumptions.

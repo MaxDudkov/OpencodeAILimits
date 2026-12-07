@@ -40,7 +40,13 @@ export function updatedLabel(updatedAt: number): string {
 }
 
 export function usageBar(used: number) {
-  const filled = Math.round((Math.min(100, Math.max(0, used)) / 100) * BAR_WIDTH);
-  const color = used >= 90 ? "error" : used >= 70 ? "warning" : "success";
-  return { filled: "█".repeat(filled), empty: "░".repeat(BAR_WIDTH - filled), color } as const;
+  const remaining = Number((100 - Math.min(100, Math.max(0, used))).toFixed(10));
+  const filled = Math.round((remaining / 100) * BAR_WIDTH);
+  const color = remaining <= 10 ? "error" : remaining <= 30 ? "warning" : "success";
+  return {
+    filled: "█".repeat(filled),
+    empty: "░".repeat(BAR_WIDTH - filled),
+    color,
+    remaining,
+  } as const;
 }

@@ -62,7 +62,7 @@ function UsageBlock(props: {
                         {bar.empty}
                       </text>
                       <text fg={theme().base} marginLeft={1} wrapMode="none">
-                        {window.usedPercent}%
+                        {bar.remaining}% left
                       </text>
                     </box>
                     <text fg={theme().muted}>{resetLabel(window.resetsAt, props.now())}</text>
