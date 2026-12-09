@@ -35,10 +35,13 @@ assert.deepEqual(metadata.exports, {
   "./rpc": "./src/rpc.ts",
 });
 assert.equal(metadata.dependencies["@opencode/plugin"], "2.4.5");
+assert.equal(metadata.dependencies.valibot, "1.6.0");
 for (const name of ["@opentui/core", "@opentui/solid", "solid-js"]) {
   assert.ok(metadata.peerDependencies[name]);
+  assert.equal(metadata.peerDependenciesMeta?.[name]?.optional, true, `${name} must be optional`);
   assert.equal(metadata.dependencies[name], undefined);
 }
+assert.deepEqual(pack.bundled, []);
 assert.ok(!metadata.bundleDependencies && !metadata.bundledDependencies);
 
 const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
