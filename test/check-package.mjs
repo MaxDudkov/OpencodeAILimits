@@ -35,10 +35,11 @@ assert.deepEqual(metadata.exports, {
   "./tui": "./src/tui.tsx",
   "./rpc": "./src/rpc.ts",
 });
-assert.equal(metadata.dependencies["@opencode/plugin"], "2.4.5");
+assert.equal(metadata.peerDependencies["@opencode/plugin"], "2.4.5");
+assert.equal(metadata.devDependencies["@opencode/plugin"], "2.4.5");
 assert.equal(metadata.dependencies["string-width"], "7.2.0");
 assert.equal(metadata.dependencies.valibot, "1.6.0");
-for (const name of ["@opentui/core", "@opentui/solid", "solid-js"]) {
+for (const name of ["@opencode/plugin", "@opentui/core", "@opentui/solid", "solid-js"]) {
   assert.ok(metadata.peerDependencies[name]);
   assert.equal(metadata.peerDependenciesMeta?.[name]?.optional, true, `${name} must be optional`);
   assert.equal(metadata.dependencies[name], undefined);

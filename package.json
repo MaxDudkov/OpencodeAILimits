@@ -20,16 +20,19 @@
     "pack:check": "node test/check-package.mjs"
   },
   "dependencies": {
-    "@opencode/plugin": "2.4.5",
     "string-width": "7.2.0",
     "valibot": "1.6.0"
   },
   "peerDependencies": {
+    "@opencode/plugin": "2.4.5",
     "@opentui/core": "0.9.13",
     "@opentui/solid": "0.9.13",
     "solid-js": "1.9.17"
   },
   "peerDependenciesMeta": {
+    "@opencode/plugin": {
+      "optional": true
+    },
     "@opentui/core": {
       "optional": true
     },
@@ -41,6 +44,7 @@
     }
   },
   "devDependencies": {
+    "@opencode/plugin": "2.4.5",
     "@opencode/theme": "2.4.5",
     "@opentui/core": "0.9.13",
     "@opentui/solid": "0.9.13",
