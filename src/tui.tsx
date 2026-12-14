@@ -1,7 +1,18 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui";
-import { measureEditText, MouseButton } from "@opentui/core";
-import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
+import { MouseButton } from "@opentui/core";
+import {
+  createMemo,
+  createRenderEffect,
+  createSignal,
+  For,
+  Match,
+  on,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js";
+import { usageErrorLabel } from "./errors.ts";
 import {
   accountHeaderLayout,
   resetLabel,
@@ -15,29 +26,43 @@ import { startUsageUpdates, type ViewState } from "./updates.ts";
 function UsageBlock({ context }: { context: Plugin.Context }) {
   const [state, setState] = createSignal<ViewState>({ status: "loading" });
   const [now, setNow] = createSignal(Date.now());
-  const options = (signal: AbortSignal) => ({
-    location: context.location ?? context.data.location.default(),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-  });
-  const { navigate, stop } = startUsageUpdates(
-    context.data,
-    (signal) => context.client.rpc(OpenAILimits).accounts({}, options(signal)),
-    (credentialID, signal) =>
-      context.client.rpc(OpenAILimits).usage({ credentialID }, options(signal)),
-    setState,
-    () => setNow(Date.now()),
+  const location = createMemo(
+    () => {
+      const { directory, workspaceID } = context.location ?? context.data.location.default();
+      return workspaceID === undefined ? { directory } : { directory, workspaceID };
+    },
+    undefined,
+    {
+      equals: (a, b) => a.directory === b.directory && a.workspaceID === b.workspaceID,
+    },
   );
-  onCleanup(stop);
+  let viewer: ReturnType<typeof startUsageUpdates> | undefined;
+  createRenderEffect(
+    on(location, (scope) => {
+      const options = (signal: AbortSignal) => ({
+        location: scope,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      });
+      setNow(Date.now());
+      const current = startUsageUpdates(
+        context.data,
+        (signal) => context.client.rpc(OpenAILimits).accounts({}, options(signal)),
+        (credentialID, signal) =>
+          context.client.rpc(OpenAILimits).usage({ credentialID }, options(signal)),
+        setState,
+        () => setNow(Date.now()),
+      );
+      viewer = current;
+      onCleanup(current.stop);
+    }),
+  );
+  const navigate = (direction: -1 | 1) => viewer?.navigate(direction);
 
   const theme = () => context.theme.text;
   const header = () => state().header;
   const canNavigate = () => header()?.canNavigate === true;
   const [headerWidth, setHeaderWidth] = createSignal(0);
-  const layout = createMemo(() =>
-    accountHeaderLayout(headerWidth(), header(), (text) =>
-      measureEditText(text, { widthMethod: context.renderer.widthMethod }),
-    ),
-  );
+  const layout = createMemo(() => accountHeaderLayout(headerWidth(), header()));
   context.keymap.layer(() => ({
     mode: "global",
     commands: [
@@ -63,8 +88,14 @@ function UsageBlock({ context }: { context: Plugin.Context }) {
     return value.status === "ready" ? value.windows : undefined;
   };
   const updated = () => {
-    const { updatedAt } = state();
-    return updatedAt === undefined ? undefined : updatedLabel(updatedAt);
+    const value = state();
+    if (value.status === "ready") {
+      return `${value.stale ? "Stale · " : ""}${updatedLabel(value.updatedAt)}`;
+    }
+  };
+  const errorLabel = () => {
+    const value = state();
+    return value.status === "unavailable" ? usageErrorLabel[value.reason] : undefined;
   };
   const title = (window: QuotaWindow) => {
     const duration = windowLabel(window.durationSeconds);
@@ -129,8 +160,11 @@ function UsageBlock({ context }: { context: Plugin.Context }) {
         <Match when={state().status === "loading"}>
           <text fg={theme().muted}>Loading usage…</text>
         </Match>
-        <Match when={state().status === "unavailable"}>
-          <text fg={theme().muted}>Usage unavailable</text>
+        <Match when={state().status === "reloading"}>
+          <text fg={theme().muted}>Plugin reloading…</text>
+        </Match>
+        <Match when={errorLabel()}>
+          {(message) => <text fg={theme().muted}>{message()}</text>}
         </Match>
         <Match when={state().status === "no-subscription"}>
           <text fg={theme().muted}>No active ChatGPT OAuth account</text>

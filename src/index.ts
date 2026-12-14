@@ -38,7 +38,7 @@ export async function listAccounts(
       active.method === "oauth" &&
       !accounts.some(({ id }) => id === active.id)
     ) {
-      return { status: "unavailable" };
+      return { status: "unavailable", reason: "account-unavailable" };
     }
     return {
       status: "ready",
@@ -46,7 +46,7 @@ export async function listAccounts(
       ...(active?.type === "credential" ? { active: publicAccount(active) } : {}),
     };
   } catch {
-    return { status: "unavailable" };
+    return { status: "unavailable", reason: signal.aborted ? "cancelled" : "unknown" };
   }
 }
 
@@ -84,29 +84,31 @@ export async function getUsage(
 
     const selected = await currentConnection();
     signal.throwIfAborted();
-    if (!selected) return { status: "unavailable" };
+    if (!selected) return { status: "unavailable", reason: "account-unavailable" };
 
-    let windows: Awaited<ReturnType<typeof fetchQuota>> = [];
+    let result: Awaited<ReturnType<typeof fetchQuota>>;
     try {
       const value = await connection.resolve(selected);
-      if (!(await currentConnection())) return { status: "unavailable" };
+      if (!(await currentConnection()))
+        return { status: "unavailable", reason: "account-unavailable" };
       signal.throwIfAborted();
-      if (value?.type === "oauth" && whamMethods.has(value.methodID) && value.access) {
-        windows = await loadQuota(value.access, value.metadata?.accountID, signal);
+      if (value?.type !== "oauth" || !value.access) {
+        result = { status: "unavailable", reason: "account-unavailable" };
+      } else if (!whamMethods.has(value.methodID)) {
+        result = { status: "unavailable", reason: "unsupported-login" };
+      } else {
+        result = await loadQuota(value.access, value.metadata?.accountID, signal);
       }
     } catch {
-      // The SDK or HTTP error may contain sensitive details. Return only a status.
+      result = { status: "unavailable", reason: "unknown" };
     }
 
     const current = await currentConnection();
     signal.throwIfAborted();
-    if (!current) return { status: "unavailable" };
-    const currentLabel = publicAccount(current).label;
-    return windows.length
-      ? { status: "ready", label: currentLabel, windows }
-      : { status: "unavailable", label: currentLabel };
+    if (!current) return { status: "unavailable", reason: "account-unavailable" };
+    return { ...result, label: publicAccount(current).label };
   } catch {
-    return { status: "unavailable" };
+    return { status: "unavailable", reason: signal.aborted ? "cancelled" : "unknown" };
   }
 }
 

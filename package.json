@@ -16,10 +16,12 @@
     "format:check": "prettier --check --print-width 100 package.json package-lock.json tsconfig.json README.md src test .github",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
+    "test:tui": "bun --conditions=browser --preload @opentui/solid/preload test/tui-location.headless.ts",
     "pack:check": "node test/check-package.mjs"
   },
   "dependencies": {
     "@opencode/plugin": "2.4.5",
+    "string-width": "7.2.0",
     "valibot": "1.6.0"
   },
   "peerDependencies": {

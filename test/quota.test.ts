@@ -64,36 +64,66 @@ test("uses a fixed GET with optional account routing, and never follows redirect
       assert.equal(headers.get("chatgpt-account-id"), account ?? null);
       return Response.json({ rate_limit: { primary_window: primary } });
     });
-    assert.deepEqual(result, [expected]);
+    assert.deepEqual(result, { status: "ready", windows: [expected] });
   }
 });
 
-test("HTTP failure does not read or return a response body", async () => {
-  let cancelled = false;
-  const body = new ReadableStream({
-    cancel() {
-      cancelled = true;
-    },
-  });
-  assert.deepEqual(
-    await fetchQuota("fixture-placeholder", undefined, new AbortController().signal, async () => {
-      return new Response(body, { status: 401 });
-    }),
-    [],
-  );
-  assert.equal(cancelled, true);
+test("HTTP failures return safe reasons without reading response bodies", async () => {
+  for (const [status, reason] of [
+    [400, "unknown"],
+    [401, "auth-rejected"],
+    [403, "access-denied"],
+    [429, "rate-limited"],
+    [499, "unknown"],
+    [503, "upstream"],
+  ] as const) {
+    let cancelled = false;
+    const body = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    assert.deepEqual(
+      await fetchQuota("fixture-placeholder", undefined, new AbortController().signal, async () => {
+        return new Response(body, { status });
+      }),
+      { status: "unavailable", reason },
+    );
+    assert.equal(cancelled, true);
+    assert.equal(body.locked, false);
+  }
 });
 
-test("non-JSON success does not produce quota", async () => {
-  await assert.rejects(
-    fetchQuota("fixture-placeholder", undefined, new AbortController().signal, async () => {
-      return new Response("synthetic malformed body");
-    }),
-    SyntaxError,
-  );
+test("malformed JSON and responses without a valid window are invalid responses", async () => {
+  for (const body of ["synthetic malformed body", '{"rate_limit":null}']) {
+    assert.deepEqual(
+      await fetchQuota("fixture-placeholder", undefined, new AbortController().signal, async () => {
+        return new Response(body);
+      }),
+      { status: "unavailable", reason: "invalid-response" },
+    );
+  }
 });
 
-test("bounds the request through body reads and respects caller cancellation", async () => {
+test("only identifiable transport failures are reported as network errors", async () => {
+  const cause = Object.assign(new Error("fixture detail"), { code: "ECONNRESET" });
+  for (const [error, reason] of [
+    [cause, "network"],
+    [new TypeError("fetch failed", { cause }), "network"],
+    [new TypeError("fixture redirect failure"), "unknown"],
+    [new Error("fixture exception"), "unknown"],
+  ]) {
+    assert.deepEqual(
+      await fetchQuota("fixture-placeholder", undefined, new AbortController().signal, async () => {
+        throw error;
+      }),
+      { status: "unavailable", reason },
+    );
+  }
+});
+
+test("bounds the request through body reads and respects caller cancellation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const request: typeof fetch = async (_url, init) =>
     ({
       ok: true,
@@ -112,14 +142,14 @@ test("bounds the request through body reads and respects caller cancellation", a
   caller.abort();
   await assert.rejects(pending, { name: "AbortError" });
 
-  // The platform timeout is unref'ed; keep the test process alive until it fires.
-  const keepAlive = setInterval(() => {}, 1_000);
-  try {
-    await assert.rejects(
-      fetchQuota("fixture-placeholder", undefined, new AbortController().signal, request, 10),
-      { name: "TimeoutError" },
-    );
-  } finally {
-    clearInterval(keepAlive);
-  }
+  const timed = fetchQuota(
+    "fixture-placeholder",
+    undefined,
+    new AbortController().signal,
+    request,
+    10,
+  );
+  await Promise.resolve();
+  t.mock.timers.tick(10);
+  assert.deepEqual(await timed, { status: "unavailable", reason: "timeout" });
 });

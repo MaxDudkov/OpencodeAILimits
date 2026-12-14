@@ -15,29 +15,48 @@ test("compact account header reserves room for the name, arrows and marker befor
     canNavigate: true,
     position: "1/2",
   };
-  const cells = (text: string) => text.length;
   for (const width of [12, 16, 18]) {
-    assert.deepEqual(accountHeaderLayout(width, header, cells), {
+    assert.deepEqual(accountHeaderLayout(width, header), {
       gap: width === 12 ? 0 : 1,
       prefix: false,
       position: false,
     });
   }
-  assert.deepEqual(accountHeaderLayout(21, header, cells), {
+  assert.deepEqual(accountHeaderLayout(21, header), {
     gap: 1,
     prefix: true,
     position: false,
   });
-  assert.deepEqual(accountHeaderLayout(32, header, cells), {
+  assert.deepEqual(accountHeaderLayout(32, header), {
     gap: 1,
     prefix: true,
     position: true,
   });
-  assert.deepEqual(accountHeaderLayout(5, header, cells), {
+  assert.deepEqual(accountHeaderLayout(5, header), {
     gap: 0,
     prefix: false,
     position: false,
   });
+});
+
+test("account heading measures CJK, combining marks, emoji ZWJ and flags in terminal cells", () => {
+  for (const [label, cells] of [
+    ["東京", 4],
+    ["e\u0301", 1],
+    ["👩‍💻", 2],
+    ["🇯🇵", 2],
+  ] as const) {
+    const header = { label, active: true, canNavigate: true, position: "1/2" };
+    const prefixFits = 3 + 3 + cells + 6 + 1;
+    assert.deepEqual(accountHeaderLayout(3 + 3 + cells - 1, header), {
+      gap: 0,
+      prefix: false,
+      position: false,
+    });
+    assert.equal(accountHeaderLayout(prefixFits - 1, header).prefix, false);
+    assert.equal(accountHeaderLayout(prefixFits, header).prefix, true);
+    assert.equal(accountHeaderLayout(prefixFits + 4, header).position, true);
+  }
 });
 
 test("bar shows remaining quota with semantic severity and bounded width", () => {

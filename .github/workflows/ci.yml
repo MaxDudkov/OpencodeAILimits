@@ -15,6 +15,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "26"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
       - name: Check package
         run: |
           mkdir -p .opencode/tmp
@@ -24,4 +27,5 @@ jobs:
           npm run format:check
           npm run typecheck
           npm test
+          npm run test:tui
           npm run pack:check

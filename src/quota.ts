@@ -1,5 +1,6 @@
 import * as v from "valibot";
-import { quotaWindow, type QuotaWindow } from "./rpc.ts";
+import { networkFailure } from "./errors.ts";
+import { quotaWindow, type FailureReason, type QuotaWindow } from "./rpc.ts";
 
 const USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -51,8 +52,10 @@ export async function fetchQuota(
   signal: AbortSignal,
   request = fetch,
   timeoutMs = REQUEST_TIMEOUT_MS,
-): Promise<QuotaWindow[]> {
-  const bounded = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+): Promise<
+  { status: "ready"; windows: QuotaWindow[] } | { status: "unavailable"; reason: FailureReason }
+> {
+  signal.throwIfAborted();
   const headers = new Headers({
     Accept: "application/json",
     Authorization: `Bearer ${access}`,
@@ -61,16 +64,53 @@ export async function fetchQuota(
     headers.set("ChatGPT-Account-Id", accountID);
   }
 
-  const response = await request(USAGE_URL, {
-    method: "GET",
-    headers,
-    redirect: "error",
-    cache: "no-store",
-    signal: bounded,
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    return [];
+  const timeout = new AbortController();
+  const bounded = AbortSignal.any([signal, timeout.signal]);
+  const deadline = setTimeout(() => timeout.abort(), timeoutMs);
+  try {
+    const response = await request(USAGE_URL, {
+      method: "GET",
+      headers,
+      redirect: "error",
+      cache: "no-store",
+      signal: bounded,
+    });
+    bounded.throwIfAborted();
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      const { status } = response;
+      const reason =
+        status === 401
+          ? "auth-rejected"
+          : status === 403
+            ? "access-denied"
+            : status === 429
+              ? "rate-limited"
+              : status >= 500
+                ? "upstream"
+                : "unknown";
+      return { status: "unavailable", reason };
+    }
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      bounded.throwIfAborted();
+      return { status: "unavailable", reason: "invalid-response" };
+    }
+    bounded.throwIfAborted();
+    const windows = parseQuota(payload);
+    return windows.length
+      ? { status: "ready", windows }
+      : { status: "unavailable", reason: "invalid-response" };
+  } catch (error) {
+    signal.throwIfAborted();
+    return {
+      status: "unavailable",
+      reason: timeout.signal.aborted ? "timeout" : (networkFailure(error) ?? "unknown"),
+    };
+  } finally {
+    clearTimeout(deadline);
   }
-  return parseQuota(await response.json());
 }

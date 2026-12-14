@@ -15,6 +15,7 @@ const paths = pack.files.map(({ path }) => path).sort();
 assert.deepEqual(paths, [
   "README.md",
   "package.json",
+  "src/errors.ts",
   "src/index.ts",
   "src/presentation.ts",
   "src/quota.ts",
@@ -35,6 +36,7 @@ assert.deepEqual(metadata.exports, {
   "./rpc": "./src/rpc.ts",
 });
 assert.equal(metadata.dependencies["@opencode/plugin"], "2.4.5");
+assert.equal(metadata.dependencies["string-width"], "7.2.0");
 assert.equal(metadata.dependencies.valibot, "1.6.0");
 for (const name of ["@opentui/core", "@opentui/solid", "solid-js"]) {
   assert.ok(metadata.peerDependencies[name]);

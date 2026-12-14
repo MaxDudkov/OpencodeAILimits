@@ -6,13 +6,28 @@ export const OPENAI = "openai";
 const label = v.pipe(v.string(), v.nonEmpty(), v.maxLength(160));
 const credentialID = v.pipe(v.string(), v.nonEmpty());
 const account = v.strictObject({ id: credentialID, label });
+const failureReason = v.picklist([
+  "timeout",
+  "network",
+  "auth-rejected",
+  "access-denied",
+  "rate-limited",
+  "upstream",
+  "invalid-response",
+  "unsupported-login",
+  "account-unavailable",
+  "cancelled",
+  "unknown",
+]);
+export type FailureReason = v.InferOutput<typeof failureReason>;
+
 const accountList = v.variant("status", [
   v.strictObject({
     status: v.literal("ready"),
     accounts: v.array(account),
     active: v.optional(account),
   }),
-  v.strictObject({ status: v.literal("unavailable") }),
+  v.strictObject({ status: v.literal("unavailable"), reason: failureReason }),
 ]);
 export type AccountList = v.InferOutput<typeof accountList>;
 
@@ -31,7 +46,11 @@ const snapshot = v.variant("status", [
     label,
     windows: v.pipe(v.array(quotaWindow), v.minLength(1)),
   }),
-  v.strictObject({ status: v.literal("unavailable"), label: v.optional(label) }),
+  v.strictObject({
+    status: v.literal("unavailable"),
+    reason: failureReason,
+    label: v.optional(label),
+  }),
   v.strictObject({ status: v.literal("no-subscription"), label: v.optional(label) }),
 ]);
 export type Snapshot = v.InferOutput<typeof snapshot>;

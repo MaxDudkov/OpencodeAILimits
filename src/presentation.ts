@@ -10,24 +10,23 @@ const units = [
 export function accountHeaderLayout(
   width: number,
   header: { label?: string; active: boolean; canNavigate: boolean; position?: string } | undefined,
-  cells: (text: string) => number,
 ) {
-  const name = header?.label ? cells(header.label) : 0;
+  const name = header?.label ? stringWidth(header.label) : 0;
   const arrows = header?.canNavigate ? 2 : 0;
   const marker = header?.active ? 1 : 0;
-  const fixed = (arrows ? cells("‹›") : 0) + (marker ? cells("★") : 0);
+  const fixed = (arrows ? stringWidth("‹›") : 0) + (marker ? stringWidth("★") : 0);
   const parts = arrows + marker + Number(name > 0);
   const spaces = Math.max(0, parts - 1);
   // Keep up to eight name cells before adding spacing, then optional chrome.
   const reservedName = Math.min(name, 8);
   const gap = width >= fixed + spaces + reservedName ? 1 : 0;
-  const withPrefix = fixed + spaces * gap + reservedName + cells("OpenAI") + gap;
+  const withPrefix = fixed + spaces * gap + reservedName + stringWidth("OpenAI") + gap;
   const prefix = parts === 0 || width >= withPrefix;
   const position =
     prefix &&
     arrows > 0 &&
     !!header?.position &&
-    width >= withPrefix + gap + cells(header.position);
+    width >= withPrefix + gap + stringWidth(header.position);
   return { gap, prefix, position };
 }
 
@@ -74,3 +73,4 @@ export function usageBar(used: number) {
     remaining,
   } as const;
 }
+import stringWidth from "string-width";
